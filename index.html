@@ -1,0 +1,59 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BriefBridge AI</title>
+<style>
+body{margin:0;font:16px/1.5 system-ui,sans-serif;background:#eef2f7;color:#14213d}
+main{max-width:760px;margin:auto;padding:24px 16px}
+textarea,input{width:100%;box-sizing:border-box;padding:10px;font:inherit;border:1px solid #9aa8bd;border-radius:6px}
+button{padding:10px 16px;margin:8px 8px 0 0;border:0;border-radius:6px;background:#1d4ed8;color:#fff;font:inherit;cursor:pointer}
+.row{background:#fff;border-left:8px solid;padding:10px 12px;margin:8px 0}
+.Confirmed{border-color:#15803d}.Assumed{border-color:#b45309}.Missing{border-color:#be123c}
+small{display:block;color:#475569}#alerts p{background:#ffe4e6;padding:10px}
+@media print{textarea#req,button{display:none}}
+</style></head><body><main>
+<h1>BriefBridge AI</h1><p>Paste a client request to see what is known, what is guessed and what to ask next.</p>
+<textarea id="req" rows="5" aria-label="Client request">I need a modern website for my business. It should help me get more customers.</textarea>
+<button id="go">Analyse request</button><button id="demo">Try a conflicting example</button>
+<div id="out" hidden><h2>Brief</h2><p id="score"></p><div id="alerts"></div><p>Questions are listed in priority order. Type an answer, or correct any detail.</p><div id="rows"></div>
+<button id="ok">Approve brief</button><button id="dl">Download brief</button><p id="msg" role="status"></p></div>
+</main><script>
+// name, pattern for stated details, question, [pattern, assumption]; ordered by impact on scope
+const F=[
+['Project type',/\b(website|web app|mobile app|app|online store|dashboard|portal|system)\b/i,'What should we build: a website, an app or something else?'],
+['Business',/\b(bakery|restaurant|cafe|salon|clinic|school|college|gym|shop|boutique|hotel|agency|startup|ngo)\b/i,'What does your business do?'],
+['Goal',/[^.!?]*\b(customers|sales|bookings?|orders|leads|sell|promote|manage|track)\b[^.!?]*/i,'What is the main result you want?'],
+['Target users',/[^.!?]*\b(students|parents|patients|families|professionals|residents|tourists|members)\b[^.!?]*/i,'Who will use it?'],
+['Features',/[^.!?]*\b(login|payments?|booking|cart|contact form|gallery|chat|search|catalog(ue)?|menu)\b[^.!?]*/i,'Which pages and features must it have?',[/customers|leads/i,'A contact or enquiry form']],
+['Budget',/(₹|rs\.?|inr|\$)\s?[\d,]+\s?(k|lakhs?)?|\b[\d,]+\s?(rupees|dollars|lakhs?)\b/i,'What is your budget?'],
+['Deadline',/\b(in|within|by)\s+(\d+\s+(days?|weeks?|months?)|january|february|march|april|may|june|july|august|september|october|november|december|tomorrow|next week)\b/i,'When do you need it?'],
+['Design',/\b(modern|minimal|simple|colou?rful|elegant|professional|premium)\b/i,'Do you have a logo, colours or examples you like?'],
+['Hosting and upkeep',/[^.!?]*\b(hosting|domain|maintenance)\b[^.!?]*/i,'Who will host and maintain it?',[/website|web app/i,'Web hosting and a domain will be needed']]];
+const C=[[/\b(no|without)\s+(online )?payments?\b/i,/\b(sell online|online store|pay online|checkout)\b/i,'No payments, but also online selling.'],
+[/\b(no|without)\s+(login|accounts?)\b/i,/\b(members? area|user accounts?|sign in|customer profiles?)\b/i,'No login, but also user accounts.'],
+[/\b(cheap|low budget|small budget)\b/i,/\b(premium|advanced|ai|everything)\b/i,'Small budget, but an ambitious scope.'],
+[/\bsimple\b/i,/\b(advanced|complex|many features)\b/i,'Both simple and advanced were requested.']];
+const $=i=>document.getElementById(i);
+const el=(t,x,p)=>{const e=document.createElement(t);e.textContent=x;p.append(e);return e};
+let items=[],alerts=[],approved=false;
+function analyse(){
+ const t=$('req').value.trim();approved=false;$('msg').textContent='';
+ if(!t){$('out').hidden=true;alert('Paste a request first.');return}
+ items=F.map(([n,re,q,a])=>{const m=t.match(re);
+  if(m)return{n,q,s:'Confirmed',v:m[0].trim(),why:'Found in the request'};
+  if(a&&a[0].test(t))return{n,q,s:'Assumed',v:a[1],why:'Inferred, needs client confirmation'};
+  return{n,q,s:'Missing',v:'',why:'Not stated'}});
+ alerts=C.filter(c=>c[0].test(t)&&c[1].test(t)).map(c=>c[2]);
+ $('rows').textContent='';$('alerts').textContent='';
+ alerts.forEach(a=>el('p','Possible conflict: '+a,$('alerts')));
+ items.forEach(i=>{const d=el('div','',$('rows'));const h=el('strong','',d),w=el('small','',d);
+  if(i.s!='Confirmed')el('div',i.q,d);
+  const f=el('input','',d);f.value=i.v;f.setAttribute('aria-label',i.n);
+  const show=()=>{d.className='row '+i.s;h.textContent=i.n+': '+i.s;w.textContent=i.why;score()};
+  f.oninput=()=>{i.v=f.value;i.s=f.value.trim()?'Confirmed':'Missing';i.why='Edited by reviewer';approved=false;$('msg').textContent='';show()};show()});
+ $('out').hidden=false}
+function score(){$('score').textContent=items.filter(i=>i.s=='Confirmed').length+' of '+items.length+' details confirmed'}
+$('go').onclick=analyse;
+$('req').oninput=()=>{$('out').hidden=true};
+$('demo').onclick=()=>{$('req').value='I run a bakery and want a simple website with advanced features to sell online to families. No payments. Budget ₹20,000, within 3 weeks.';analyse()};
+$('ok').onclick=()=>{approved=items.every(i=>i.s!='Assumed');$('msg').textContent=approved?'Brief approved. Missing items stay marked as open.'+(alerts.length?' Check the conflicts with the client.':''):'Edit or clear each assumed detail before approving.'};
+$('dl').onclick=()=>{const s='PROJECT BRIEF ('+(approved?'approved':'draft')+')\n\nRequest: '+$('req').value+'\n\n'+items.map(i=>i.n+' ['+i.s+']: '+(i.v||'Open question: '+i.q)).join('\n')+(alerts.length?'\n\nConflicts:\n'+alerts.join('\n'):'');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type:'text/plain'}));a.download='brief.txt';a.click()};
+</script></body></html>
